@@ -1,0 +1,387 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>気分BGMマッチャー</title>
+  <style>
+    :root{
+      --bg1:#f8f5ff;
+      --bg2:#ffeef7;
+      --accent:#7c4dff;
+      --accent-2:#ff6fb1;
+      --ink:#2a2a2a;
+      --muted:#6b7280;
+      --card:rgba(255,255,255,.75);
+      --shadow:0 10px 30px rgba(0,0,0,.07);
+      --radius:22px;
+    }
+    html,body{height:100%}
+    body{
+      margin:0; font-family: system-ui, -apple-system, Segoe UI, Roboto, "Hiragino Kaku Gothic ProN", "Noto Sans JP", sans-serif;
+      color:var(--ink);
+      background: linear-gradient(135deg, var(--bg1), var(--bg2));
+      display:flex; align-items:center; justify-content:center; padding:28px;
+    }
+    .app{width:min(980px,100%)}
+    .hero{
+      background:radial-gradient(1200px 500px at 30% -20%, rgba(124,77,255,.25), transparent),
+               radial-gradient(1000px 500px at 100% 0%, rgba(255,111,177,.2), transparent),
+               var(--card);
+      backdrop-filter: blur(8px);
+      border:1px solid rgba(124,77,255,.15);
+      box-shadow: var(--shadow);
+      border-radius: var(--radius);
+      padding:28px;
+    }
+    .title{display:flex;gap:14px;align-items:center;flex-wrap:wrap}
+    .logo{
+      font-size:30px;line-height:1;background:linear-gradient(45deg,var(--accent),var(--accent-2));
+      -webkit-background-clip:text;background-clip:text;color:transparent;font-weight:800;letter-spacing:.5px;
+    }
+    .subtitle{color:var(--muted);font-size:14px}
+    .input-row{display:flex;gap:12px;margin-top:16px;flex-wrap:wrap}
+    .input{
+      flex:1;min-width:220px;padding:14px 16px;border-radius:14px;border:1px solid rgba(124,77,255,.2);
+      background:#fff;outline:none;font-size:16px;transition:.2s;box-shadow:inset 0 1px 0 rgba(0,0,0,.02)
+    }
+    .input:focus{border-color:var(--accent);box-shadow:0 0 0 4px rgba(124,77,255,.12)}
+    .btn{
+      position:relative;overflow:hidden;padding:14px 18px;border-radius:14px;border:none;font-weight:700;letter-spacing:.3px;cursor:pointer;
+      color:#fff;background:linear-gradient(45deg,var(--accent),var(--accent-2));box-shadow:var(--shadow);transition:transform .06s ease
+    }
+    .btn:active{transform:translateY(1px)}
+    .chips{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+    .chip{font-size:13px;padding:8px 10px;border-radius:999px;background:#fff;border:1px dashed rgba(124,77,255,.3);color:#6b6b6b;cursor:pointer}
+    .results{margin-top:18px;display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px}
+    .card{background:var(--card);backdrop-filter:blur(8px);border:1px solid rgba(124,77,255,.15);border-radius:18px;padding:16px;box-shadow:var(--shadow)}
+    .card h3{margin:0 0 8px;font-size:18px}
+    .card p{margin:0 0 12px;color:var(--muted);font-size:14px}
+    .links{display:flex;gap:10px;flex-wrap:wrap}
+    .link-btn{display:inline-flex;align-items:center;gap:8px;text-decoration:none;padding:10px 12px;border-radius:12px;background:#fff;border:1px solid rgba(124,77,255,.25);color:var(--accent);font-weight:600;font-size:14px}
+    .player{margin-top:8px;border-radius:14px;overflow:hidden;border:1px solid rgba(0,0,0,.06)}
+    footer{margin-top:14px;color:var(--muted);font-size:12px;text-align:center}
+    footer a{color:var(--accent);font-weight:700;text-decoration:none}
+  </style>
+</head>
+<body>
+  <main class="app">
+    <section class="hero">
+      <div class="title">
+        <div style="font-size:28px">🎧💜</div>
+        <div>
+          <div class="logo">気分BGMマッチャー</div>
+          <div class="subtitle">絵文字やキーワードを入れるだけで、今の気分に合うYouTubeをおすすめ！</div>
+        </div>
+      </div>
+
+      <div class="input-row">
+        <input id="moodInput" class="input" placeholder="例：元気出したい、リラックス、勉強、😴、🔥、😭 など" />
+        <button id="goBtn" class="btn">おすすめ表示</button>
+      </div>
+      <div class="chips" id="quickChips"></div>
+
+      <div class="results" id="results"></div>
+
+      <footer>
+        ヒント：おすすめが微妙なときは、候補のキーワードをクリックしてみてね。
+      </footer>
+    </section>
+  </main>
+
+  <script>
+    // ====================
+    // 設定
+    // ====================
+    const TOP_N = 10;                 // 上位何件のムードを表示するか
+    const YT_API_KEY = '';            // 任意：入れるとYouTubeのTOP10プレイリストを取得
+
+    // ====================
+    // ムード定義（正規表現は使わず、文字列一致で安全に）
+    // ====================
+    const MOOD_RULES = [
+      {
+        key:'boost', label:'元気アップ',
+        examples:['元気','やる気','🔥','💪','ノリノリ','テンション上げたい'],
+        words:['元気','やる気','テンション','ノリノリ','アップテンポ','明るい','アップ','🔥','💪','😊'], // 基本語
+        keywords:[{w:'edm',weight:1.4},{w:'party',weight:1.2}],
+        search:{jp:'アップテンポ J-POP プレイリスト',en:'uptempo pop playlist'}
+      },
+      {
+        key:'lofi', label:'リラックス・LoFi',
+        examples:['リラックス','落ち着く','😌','🌙','寝る前','休憩'],
+        words:['リラックス','落ち着く','眠い','ねむい','休憩','睡眠','安らぎ','穏やか','😌','🌙','🛀','🧘','チル'],
+        keywords:[{w:'lofi',weight:2.5},{w:'sleep',weight:1.4}],
+        search:{jp:'lofi 作業用 プレイリスト',en:'lofi chill beats playlist'}
+      },
+      {
+        key:'study', label:'勉強・集中',
+        examples:['勉強','集中','📚','✍️','作業用','タイピング'],
+        words:['勉強','集中','テスト','課題','受験','作業','黙々','📚','✍️','🧠'],
+        keywords:[{w:'focus',weight:1.4},{w:'deep work',weight:1.6},{w:'作業用',weight:2.0}],
+        search:{jp:'集中できる BGM 作業用',en:'focus study music playlist'}
+      },
+      {
+        key:'sad', label:'しんみり・エモ',
+        examples:['しんみり','エモ','😭','切ない','雨','夜'],
+        words:['しんみり','エモ','切ない','夜','雨','失恋','涙','独り','😭','💧','🌧️','バラード'],
+        keywords:[{w:'emo',weight:1.6}],
+        search:{jp:'エモい プレイリスト 邦楽',en:'sad chill playlist'}
+      },
+      {
+        key:'game', label:'ゲーム・チル',
+        examples:['ゲーム','🎮','8-bit','レトロ','チル'],
+        words:['ゲーム','ゲーミング','チル','レトロ','8bit','8-bit','🎮'],
+        keywords:[{w:'lofi',weight:1.2}],
+        search:{jp:'ゲームBGM チル プレイリスト',en:'gaming chill playlist'}
+      },
+      {
+        key:'workout', label:'ワークアウト',
+        examples:['筋トレ','ランニング','🔥','アップテンポ','モチベ'],
+        words:['筋トレ','ワークアウト','ジム','ランニング','走る','hiit','🔥'],
+        keywords:[{w:'workout',weight:2.2},{w:'gym',weight:1.6}],
+        search:{jp:'ワークアウト 音楽 プレイリスト',en:'workout playlist'}
+      },
+      {
+        key:'cafe', label:'カフェ/おしゃれ',
+        examples:['カフェ','おしゃれ','☕','ボサノバ','ジャズ'],
+        words:['カフェ','喫茶','おしゃれ','ボサノバ','bossa','jazz','ジャズ','☕'],
+        keywords:[{w:'bossa',weight:1.8},{w:'jazz',weight:1.6}],
+        search:{jp:'カフェ ミュージック プレイリスト',en:'coffee shop playlist'}
+      },
+      {
+        key:'sleep', label:'スリープ/ヒーリング',
+        examples:['睡眠','瞑想','海','自然音','🌙'],
+        words:['睡眠','瞑想','ヒーリング','自然音','川','波','海','雨音','🌙','🛌'],
+        keywords:[{w:'white noise',weight:1.5},{w:'healing',weight:2.0}],
+        search:{jp:'睡眠用 BGM ヒーリング',en:'sleep meditation playlist'}
+      },
+      {
+        key:'rock', label:'ロック/発散',
+        examples:['ロック','発散','怒','🤘','ギター'],
+        words:['ロック','punk','パンク','メタル','叫ぶ','発散','怒','🤘','ギター'],
+        keywords:[{w:'metal',weight:1.6},{w:'punk',weight:1.6}],
+        search:{jp:'邦ロック プレイリスト',en:'rock hits playlist'}
+      },
+      {
+        key:'morning', label:'モーニング/爽やか',
+        examples:['朝活','爽やか','☀️','モーニング'],
+        words:['朝','朝活','モーニング','爽やか','起きる','☀️'],
+        keywords:[{w:'good morning',weight:1.4}],
+        search:{jp:'朝に聴きたい プレイリスト',en:'good morning playlist'}
+      }
+    ];
+
+    // ====================
+    // ユーティリティ（正規表現を使わない安全設計）
+    // ====================
+    function normalize(text){
+      return text
+        .replace(/[\u3000]/g,' ')
+        .replace(/[Ａ-Ｚａ-ｚ０-９]/g, s=>String.fromCharCode(s.charCodeAt(0)-0xFEE0))
+        .toLowerCase().trim();
+    }
+
+    function countOccurrences(haystack, needle){
+      if(!needle) return 0;
+      const t = String(haystack);
+      const n = String(needle).toLowerCase();
+      let i = 0, c = 0;
+      while(true){
+        const p = t.indexOf(n, i);
+        if(p === -1) break;
+        c++; i = p + n.length;
+      }
+      return c;
+    }
+
+    function computeScore(text, rule){
+      const t = normalize(text);
+      let score = 0; const reasons=[];
+      // 基本語（強めの重み）
+      for(const w of (rule.words||[])){
+        const k = countOccurrences(t, w.toLowerCase());
+        if(k>0){ score += k*2.0; reasons.push(`${w}×${k}`); }
+      }
+      // キーワード（可変重み）
+      for(const obj of (rule.keywords||[])){
+        const k = countOccurrences(t, String(obj.w).toLowerCase());
+        if(k>0){ score += k*(obj.weight||1.0); reasons.push(`${obj.w}×${k}`); }
+      }
+      return {score, reasons};
+    }
+
+    function detectAndRank(text){
+      const rows = MOOD_RULES.map(rule=>{
+        const {score, reasons} = computeScore(text, rule);
+        return {rule, score, reasons};
+      }).filter(r=>r.score>0)
+        .sort((a,b)=> b.score - a.score)
+        .slice(0, TOP_N);
+      return rows;
+    }
+
+    function buildSearchURL(rule){
+      const qJP = encodeURIComponent(rule.search.jp);
+      const qEN = encodeURIComponent(rule.search.en);
+      return {
+        jp: `https://www.youtube.com/results?search_query=${qJP}`,
+        en: `https://www.youtube.com/results?search_query=${qEN}`
+      };
+    }
+    function playlistEmbedURL(playlistId){
+      return `https://www.youtube.com/embed/videoseries?list=${playlistId}`;
+    }
+
+    async function fetchTopPlaylists(rule, maxResults=10){
+      if(!YT_API_KEY) return null;
+      const out=[]; const seen=new Set();
+      const queries=[rule.search.jp, rule.search.en];
+      for(const q of queries){
+        if(out.length>=maxResults) break;
+        const url = `https://www.googleapis.com/youtube/v3/search?part=snippet&type=playlist&maxResults=${Math.min(10, maxResults)}&q=${encodeURIComponent(q)}&key=${YT_API_KEY}`;
+        try{
+          const res = await fetch(url);
+          if(!res.ok) continue;
+          const data = await res.json();
+          for(const it of (data.items||[])){
+            const pid = it && it.id && it.id.playlistId; if(!pid || seen.has(pid)) continue;
+            seen.add(pid);
+            out.push({
+              playlistId: pid,
+              title: (it.snippet && it.snippet.title) || 'playlist',
+              channelTitle: (it.snippet && it.snippet.channelTitle) || '',
+              thumb: (it.snippet && it.snippet.thumbnails && (it.snippet.thumbnails.medium && it.snippet.thumbnails.medium.url || it.snippet.thumbnails.default && it.snippet.thumbnails.default.url)) || ''
+            });
+            if(out.length>=maxResults) break;
+          }
+        }catch(e){ /* 無視して次 */ }
+      }
+      return out;
+    }
+
+    // ====================
+    // UI 構築
+    // ====================
+    const quickChips = document.getElementById('quickChips');
+    quickChips.innerHTML = '';
+    MOOD_RULES.forEach(r=>{
+      const chip = document.createElement('button');
+      chip.className = 'chip';
+      chip.textContent = `${r.examples[0]}・${r.label}`;
+      chip.addEventListener('click', ()=>{
+        document.getElementById('moodInput').value = r.examples[0];
+        suggest();
+      });
+      quickChips.appendChild(chip);
+    });
+
+    document.getElementById('goBtn').addEventListener('click', ()=>suggest());
+    document.getElementById('moodInput').addEventListener('keydown', (e)=>{ if(e.key==='Enter') suggest(); });
+
+    async function suggest(){
+      const input = document.getElementById('moodInput').value.trim();
+      const results = document.getElementById('results');
+      results.innerHTML = '';
+      if(!input){ shake('#moodInput'); return; }
+
+      const ranked = detectAndRank(input);
+
+      // ランキング表示
+      if(ranked.length){
+        const wrap = document.createElement('div');
+        wrap.className = 'card';
+        const title = document.createElement('h3');
+        title.textContent = `おすすめ順 TOP${Math.min(TOP_N, ranked.length)}`;
+        wrap.appendChild(title);
+        const list = document.createElement('div'); list.className='chips';
+        const maxScore = ranked[0].score || 1;
+        ranked.forEach((r,i)=>{
+          const b = document.createElement('span');
+          b.className = 'chip';
+          const pct = Math.round((r.score/maxScore)*100);
+          b.textContent = `${i+1}. ${r.rule.label}（${pct}%）`;
+          list.appendChild(b);
+        });
+        wrap.appendChild(list);
+        results.appendChild(wrap);
+      }
+
+      // 各カード
+      for(const item of ranked){
+        const rule = item.rule;
+        const card = document.createElement('div'); card.className='card';
+        const h3 = document.createElement('h3'); h3.textContent = `「${rule.label}」に合いそう！`;
+        const p = document.createElement('p'); p.textContent = `キーワード例：${rule.examples.join(' / ')}`;
+        card.appendChild(h3); card.appendChild(p);
+
+        // 検索リンク（常に表示）
+        const links = document.createElement('div'); links.className='links';
+        const s = buildSearchURL(rule);
+        const a1 = document.createElement('a'); a1.href=s.jp; a1.target='_blank'; a1.rel='noopener'; a1.className='link-btn'; a1.textContent='日本語で探す';
+        const a2 = document.createElement('a'); a2.href=s.en; a2.target='_blank'; a2.rel='noopener'; a2.className='link-btn'; a2.textContent='英語で探す';
+        links.appendChild(a1); links.appendChild(a2); card.appendChild(links);
+
+        // TOP10プレイリスト（APIキー設定時）
+        const listWrap = document.createElement('div'); listWrap.style.marginTop='12px';
+        if(YT_API_KEY){
+          const loading = document.createElement('p'); loading.textContent='YouTubeからおすすめ取得中…'; loading.style.color='var(--muted)'; loading.style.fontSize='12px';
+          card.appendChild(loading);
+          const items = await fetchTopPlaylists(rule, 10);
+          loading.remove();
+          if(items && items.length){
+            const g = document.createElement('div');
+            g.style.display='grid'; g.style.gridTemplateColumns='repeat(auto-fill, minmax(180px,1fr))'; g.style.gap='10px';
+            items.forEach((pl,idx)=>{
+              const it = document.createElement('a');
+              it.href = `https://www.youtube.com/playlist?list=${pl.playlistId}`; it.target='_blank'; it.rel='noopener';
+              it.style.textDecoration='none'; it.style.border='1px solid rgba(124,77,255,.25)'; it.style.borderRadius='12px'; it.style.overflow='hidden'; it.style.background='#fff';
+              const img = document.createElement('img'); img.src = pl.thumb; img.alt = pl.title; img.style.width='100%'; img.loading='lazy';
+              const cap = document.createElement('div'); cap.style.padding='8px'; cap.style.fontSize='12px'; cap.textContent = pl.title;
+              it.appendChild(img); it.appendChild(cap); g.appendChild(it);
+              if(idx===0){
+                const frame = document.createElement('iframe');
+                frame.className='player'; frame.width='100%'; frame.height='220'; frame.setAttribute('allowfullscreen','');
+                frame.setAttribute('allow','accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture');
+                frame.src = playlistEmbedURL(pl.playlistId);
+                listWrap.appendChild(frame);
+              }
+            });
+            listWrap.appendChild(g);
+          } else {
+            const note = document.createElement('p'); note.textContent='検索結果が取得できませんでした。検索リンクから探してみてね。'; note.style.color='var(--muted)'; note.style.fontSize='12px';
+            listWrap.appendChild(note);
+          }
+        } else {
+          const note = document.createElement('p'); note.style.fontSize='12px'; note.style.color='var(--muted)';
+          note.textContent='TOP10のプレイリスト表示は「YT_API_KEY」を設定すると有効になります（検索リンクはそのまま使えます）。';
+          listWrap.appendChild(note);
+        }
+        card.appendChild(listWrap);
+        results.appendChild(card);
+      }
+
+      if(ranked.length===0){
+        const def = MOOD_RULES.find(r=>r.key==='lofi') || MOOD_RULES[0];
+        const msg = document.createElement('p'); msg.className='card'; msg.textContent='うまく判定できなかったので、LoFiをおすすめしておくね。キーワードを変えて試してみて！';
+        results.appendChild(msg);
+        const s = buildSearchURL(def);
+        const links = document.createElement('div'); links.className='links';
+        const a1 = document.createElement('a'); a1.href=s.jp; a1.target='_blank'; a1.rel='noopener'; a1.className='link-btn'; a1.textContent='日本語で探す';
+        const a2 = document.createElement('a'); a2.href=s.en; a2.target='_blank'; a2.rel='noopener'; a2.className='link-btn'; a2.textContent='英語で探す';
+        links.appendChild(a1); links.appendChild(a2); results.appendChild(links);
+      }
+    }
+
+    function shake(selector){
+      const el = document.querySelector(selector);
+      el.animate([
+        { transform: 'translateX(0)' },
+        { transform: 'translateX(-6px)' },
+        { transform: 'translateX(6px)' },
+        { transform: 'translateX(0)' }
+      ], { duration: 160, iterations: 2 });
+    }
+  </script>
+</body>
+</html>
